@@ -326,6 +326,67 @@
     color: var(--muted);
   }
 
+  /* Vacation panel — full width */
+  .vacation-panel {
+    grid-column: 1 / -1;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+
+  .vacation-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+  }
+
+  .vacation-item {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+
+  .vacation-item .field-header {
+    margin-bottom: 8px;
+  }
+
+  .vacation-item .field-name {
+    font-size: 12px;
+  }
+
+  .vacation-item .field-value {
+    font-size: 13px;
+  }
+
+  .vacation-empty {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* Number input for vacation */
+  input[type="number"] {
+    background: var(--bg2);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 6px 10px;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.2s;
+    -moz-appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    opacity: 1;
+  }
+  input[type="number"]:focus { border-color: var(--accent); }
+
   /* Footer */
   footer {
     margin-top: 40px;
@@ -430,6 +491,14 @@
       </div>
     </div>
 
+    <!-- Semester -->
+    <div class="vacation-panel">
+      <div class="panel-label">Semester</div>
+      <div class="vacation-list" id="vacationList">
+        <div class="vacation-empty">Välj antal personer för att ange semester.</div>
+      </div>
+    </div>
+
     <!-- Result -->
     <div class="result-panel">
       <div class="panel-label">Resultat</div>
@@ -517,6 +586,52 @@ function flash(el) {
   el.classList.add('num-change');
 }
 
+let prevDevCount = 0;
+
+function renderVacation(count) {
+  const list = document.getElementById('vacationList');
+  if (count === 0) {
+    list.innerHTML = '<div class="vacation-empty">Välj antal personer för att ange semester.</div>';
+    prevDevCount = 0;
+    return;
+  }
+
+  // Preserve existing values
+  const existing = [];
+  list.querySelectorAll('input[type="number"]').forEach(inp => {
+    existing.push(+inp.value || 0);
+  });
+
+  list.innerHTML = '';
+  for (let i = 0; i < count; i++) {
+    const val = i < existing.length ? existing[i] : 0;
+    const item = document.createElement('div');
+    item.className = 'vacation-item';
+    item.innerHTML =
+      '<div class="field-header">' +
+        '<span class="field-name">Person ' + (i + 1) + '</span>' +
+        '<span class="field-value vac-out">' + val + ' dagar</span>' +
+      '</div>' +
+      '<input type="number" class="vac-input" min="0" max="365" value="' + val + '" placeholder="0">';
+    list.appendChild(item);
+
+    const inp = item.querySelector('input');
+    const out = item.querySelector('.vac-out');
+    inp.addEventListener('input', function() {
+      out.textContent = (+this.value || 0) + ' dagar';
+      calc();
+    });
+  }
+  prevDevCount = count;
+}
+
+function getVacationDays() {
+  const inputs = document.querySelectorAll('.vac-input');
+  const days = [];
+  inputs.forEach(inp => days.push(+inp.value || 0));
+  return days;
+}
+
 function calc() {
   const devCount  = +document.getElementById('devCount').value;
   const rateMinV  = +document.getElementById('rateMin').value;
@@ -531,6 +646,9 @@ function calc() {
   document.getElementById('rateMinOut').textContent = rateMinV.toLocaleString('sv-SE') + ' kr/h';
   document.getElementById('rateMaxOut').textContent = rateMaxV.toLocaleString('sv-SE') + ' kr/h';
 
+  // Re-render vacation list if team size changed
+  if (devCount !== prevDevCount) renderVacation(devCount);
+
   if (!startDate || !endDate || startDate >= endDate) return;
 
   const rateMin = Math.min(rateMinV, rateMaxV);
@@ -539,11 +657,21 @@ function calc() {
 
   const days      = workdays(startDate, endDate);
   const team      = devCount;
-  const totalHrs  = days * hoursV * team;
+  const vacDays   = getVacationDays();
+
+  // Total hours = sum of each person's (workdays - vacation) * hours/day
+  let totalHrs = 0;
+  for (let i = 0; i < team; i++) {
+    const personVac = i < vacDays.length ? vacDays[i] : 0;
+    const personDays = Math.max(0, days - personVac);
+    totalHrs += personDays * hoursV;
+  }
+
   const costMin   = totalHrs * rateMin;
   const costMax   = totalHrs * rateMax;
   const costMid   = totalHrs * rateMid;
 
+  const effectiveDaysPerPerson = totalHrs / (hoursV * team || 1);
   const perDayMin = hoursV * team * rateMin;
   const perDayMax = hoursV * team * rateMax;
   const perDayMid = hoursV * team * rateMid;
